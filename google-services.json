@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "321322767855",
+    "project_id": "attendance-pilot-647ff",
+    "storage_bucket": "attendance-pilot-647ff.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:321322767855:android:56f3737125eeaf5b7b521a",
+        "android_client_info": {
+          "package_name": "com.krypt404.lecturerappv2"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAXEuvP6uaUDp6tQo4j7bKQgxqulbWkS0o"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
