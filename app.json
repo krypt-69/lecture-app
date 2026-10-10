@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "lecturer-app",
-    "slug": "lecturer-app",
+    "name": "lecturer-app-v2",
+    "slug": "lecturer-app-v2",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -17,6 +17,20 @@
       "supportsTablet": true
     },
     "android": {
+      "package": "com.krypt404.lecturerappv2",
+      "googleServicesFile": "./google-services.json",
+      "permissions": [
+        "BLUETOOTH",
+        "BLUETOOTH_ADMIN",
+        "BLUETOOTH_SCAN",
+        "BLUETOOTH_ADVERTISE",
+        "BLUETOOTH_CONNECT",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "android.permission.BLUETOOTH",
+        "android.permission.BLUETOOTH_ADMIN",
+        "android.permission.BLUETOOTH_CONNECT"
+      ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#ffffff"
@@ -30,10 +44,36 @@
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
-      "expo-router"
+      [
+        "react-native-ble-plx",
+        {
+          "isBackgroundEnabled": true,
+          "modes": [
+            "peripheral",
+            "central"
+          ],
+          "bluetoothAlwaysPermission": "Allow $(BUNDLE_IDENTIFIER) to use Bluetooth for classroom attendance"
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 24
+          }
+        }
+      ],
+      "@react-native-firebase/app",
+      "@react-native-firebase/auth"
     ],
     "experiments": {
       "typedRoutes": true
+    },
+    "owner": "krypt-69",
+    "extra": {
+      "eas": {
+        "projectId": "3ef35827-5522-47ce-88f3-a6c23fd5b67d"
+      }
     }
   }
 }
