@@ -1,0 +1,161 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Helpers ----------
+    function isAuth() {
+      return request.auth != null;
+    }
+
+    function isOwner() {
+      return isAuth() && resource.data.lecturerUid == request.auth.uid;
+    }
+
+    function isValidUuidV4(s) {
+      return s is string
+          && s.matches('^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$');
+    }
+
+    // ---------- Sessions ----------
+
+    function sessionAllowedKeys() {
+      return ['sessionId','courseCode','lecturerUid','startTime','endTime',
+              'status','attendanceCount','writerGeneration','localRevision',
+              'createdAt','updatedAt'];
+    }
+
+    function sessionShapeValid() {
+      let d = request.resource.data;
+      return d.keys().hasAll(['sessionId','courseCode','lecturerUid',
+                              'startTime','status','writerGeneration',
+                              'localRevision','createdAt'])
+          && d.keys().hasOnly(sessionAllowedKeys())
+          && d.sessionId        is string
+          && d.courseCode       is string
+          && d.lecturerUid      is string
+          && d.startTime        is string
+          && d.writerGeneration is string
+          && isValidUuidV4(d.writerGeneration)
+          && d.localRevision    is int
+          && d.localRevision    >= 1
+          && d.createdAt        is string
+          && d.status in ['active','ended','interrupted']
+          && (!('endTime' in d) || d.endTime == null || d.endTime is string)
+          && (!('attendanceCount' in d) || d.attendanceCount is int)
+          && (!('updatedAt' in d) || d.updatedAt is string);
+    }
+
+    function sessionCreateValid(sessionId) {
+      let d = request.resource.data;
+      return sessionShapeValid()
+          && d.sessionId == sessionId
+          && d.lecturerUid == request.auth.uid
+          && d.status == 'active';
+    }
+
+    function sessionUpdateValid() {
+      let d = request.resource.data;
+      let r = resource.data;
+      return sessionShapeValid()
+          && d.sessionId        == r.sessionId
+          && d.courseCode       == r.courseCode
+          && d.lecturerUid      == r.lecturerUid
+          && d.startTime        == r.startTime
+          && d.createdAt        == r.createdAt
+          && d.writerGeneration == r.writerGeneration
+          && d.localRevision    >  r.localRevision
+          && (
+               (r.status == 'active'      && d.status in ['active','ended','interrupted'])
+            || (r.status == 'ended'       && d.status == 'ended')
+            || (r.status == 'interrupted' && d.status in ['interrupted','ended'])
+          );
+    }
+
+    match /sessions/{sessionId} {
+      allow read:   if isOwner();
+      allow create: if sessionCreateValid(sessionId);
+      allow update: if isOwner() && sessionUpdateValid();
+      allow delete: if false;
+    }
+
+    // ---------- Attendance ----------
+
+    function attendanceAllowedKeys() {
+      return ['eventId','sessionId','lecturerUid','studentId',
+              'transportShortHash','observationTimestamp','deviceId',
+              'status','source','writerGeneration','localRevision',
+              'createdAt','updatedAt'];
+    }
+
+    function attendanceShapeValid() {
+      let d = request.resource.data;
+      return d.keys().hasAll(['eventId','sessionId','lecturerUid',
+                              'transportShortHash','observationTimestamp',
+                              'deviceId','status','source','writerGeneration',
+                              'localRevision','createdAt'])
+          && d.keys().hasOnly(attendanceAllowedKeys())
+          && d.eventId              is string
+          && d.sessionId            is string
+          && d.lecturerUid          is string
+          && d.transportShortHash   is string
+          && d.observationTimestamp is string
+          && d.deviceId             is string
+          && d.writerGeneration     is string
+          && isValidUuidV4(d.writerGeneration)
+          && d.localRevision        is int
+          && d.localRevision        >= 1
+          && d.createdAt            is string
+          && d.status in ['UNRESOLVED','VERIFIED']
+          && d.source in ['BLE','MANUAL']
+          && (!('studentId' in d) || d.studentId == null || d.studentId is string)
+          && (!('updatedAt' in d) || d.updatedAt is string);
+    }
+
+    function attendanceCreateValid(eventId) {
+      let d = request.resource.data;
+      return attendanceShapeValid()
+          && d.eventId == eventId
+          && d.lecturerUid == request.auth.uid
+          && d.status == 'UNRESOLVED';
+    }
+
+    function attendanceUpdateValid() {
+      let d = request.resource.data;
+      let r = resource.data;
+      let rStatus = r.status;
+      let dStatus = d.status;
+      let rHasId  = ('studentId' in r) && r.studentId != null;
+      let dHasId  = ('studentId' in d) && d.studentId != null;
+
+      return attendanceShapeValid()
+          && d.eventId              == r.eventId
+          && d.sessionId            == r.sessionId
+          && d.lecturerUid          == r.lecturerUid
+          && d.transportShortHash   == r.transportShortHash
+          && d.observationTimestamp == r.observationTimestamp
+          && d.deviceId             == r.deviceId
+          && d.source               == r.source
+          && d.writerGeneration     == r.writerGeneration
+          && d.createdAt            == r.createdAt
+          && d.localRevision        >  r.localRevision
+          && (
+               (rStatus == 'UNRESOLVED' && (dStatus == 'UNRESOLVED' || dStatus == 'VERIFIED'))
+            || (rStatus == 'VERIFIED'   && dStatus == 'VERIFIED')
+          )
+          && ( !rHasId || (dHasId && d.studentId == r.studentId) )
+          && ( dStatus != 'VERIFIED' || dHasId );
+    }
+
+    match /attendance/{eventId} {
+      allow read:   if isOwner();
+      allow create: if attendanceCreateValid(eventId);
+      allow update: if isOwner() && attendanceUpdateValid();
+      allow delete: if false;
+    }
+
+    // ---------- Default deny ----------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
