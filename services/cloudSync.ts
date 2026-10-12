@@ -113,6 +113,7 @@ export async function writeAttendanceToCloud(input: {
   observationTimestamp: string;
   deviceId: string;
   writerGeneration: string;
+  source?: 'BLE' | 'MANUAL';
 }): Promise<void> {
   const ref = doc(db, 'attendance', input.eventId);
   const now = new Date().toISOString();
@@ -127,7 +128,7 @@ export async function writeAttendanceToCloud(input: {
     observationTimestamp: input.observationTimestamp,
     deviceId: input.deviceId,
     status: 'UNRESOLVED',
-    source: 'BLE',
+    source: input.source ?? 'BLE',
     writerGeneration: input.writerGeneration,
     localRevision: 1,
     createdAt: now,

@@ -1,9 +1,9 @@
 import {
   View, Text, StyleSheet, TouchableOpacity,
   FlatList, Alert, StatusBar, PermissionsAndroid,
-  Platform, ScrollView
+  Platform, ScrollView, Modal, TextInput
 } from 'react-native';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { useLocalSearchParams, router } from 'expo-router';
 import { State } from 'react-native-ble-plx';
 import { Colors } from '../constants/colors';
@@ -13,7 +13,8 @@ import {
 } from '../services/ble';
 import {
   saveSession, updateSession, saveAttendance,
-  getRosterEntry, seedTestRoster
+  getRosterEntry, seedTestRoster, getRosterByCourse,
+  RosterEntry
 } from '../services/storage';
 import { AttendanceRecord } from '../types';
 import { uuidv4 } from '../utils/uuid';
@@ -42,6 +43,9 @@ export default function SessionScreen() {
   const [log, setLog]                 = useState('Initializing...');
   const [debugLines, setDebugLines]   = useState<string[]>([]);
   const [showDebug, setShowDebug]     = useState(false);
+  const [showManualModal, setShowManualModal] = useState(false);
+  const [manualSearch, setManualSearch] = useState('');
+  const manualRoster = useMemo(() => getRosterByCourse(courseCode), [courseCode]);
 
   const timerRef    = useRef<ReturnType<typeof setInterval> | null>(null);
   const cycleRef    = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -241,6 +245,64 @@ export default function SessionScreen() {
     }
   };
 
+  const handleManualAdd = (entry: RosterEntry) => {
+    if (students.some((s) => s.shortId === entry.shortId)) {
+      Alert.alert('Already Present', `${entry.name} is already marked present.`);
+      return;
+    }
+
+    const record: AttendanceRecord = {
+      id: generateId(16),
+      studentId: entry.shortId,
+      deviceId: 'MANUAL',
+      sessionId,
+      timestamp: new Date().toISOString(),
+      synced: false,
+    };
+    saveAttendance(record);
+
+    const resolved: ResolvedStudent = {
+      id: record.id,
+      shortId: entry.shortId,
+      name: entry.name,
+      admissionNumber: entry.admissionNumber,
+      timestamp: record.timestamp,
+    };
+
+    setStudents((prev) => {
+      const updated = [...prev, resolved];
+      updateSession(sessionId, {
+        attendanceCount: updated.length,
+        status: 'broadcasting',
+      });
+      return updated;
+    });
+
+    addLog(`✓ ${entry.name} (manual)`);
+
+    const cloudUid = auth.currentUser?.uid;
+    if (cloudUid) {
+      writeAttendanceToCloud({
+        eventId: record.id,
+        sessionId,
+        lecturerUid: cloudUid,
+        studentAdmission: entry.admissionNumber,
+        transportShortHash: entry.shortId,
+        observationTimestamp: record.timestamp,
+        deviceId: 'MANUAL',
+        writerGeneration: uuidv4(),
+        source: 'MANUAL',
+      })
+        .then(() => console.log('[Cloud] manual attendance SUCCEEDED for', record.id))
+        .catch((e: any) =>
+          console.warn('[Cloud] manual attendance FAILED for', record.id, '— code:', e?.code, '— message:', e?.message),
+        );
+    }
+
+    setShowManualModal(false);
+    setManualSearch('');
+  };
+
   const handleStop = () => {
     Alert.alert('Stop Session', 'End this attendance session?', [
       { text: 'Cancel', style: 'cancel' },
@@ -282,9 +344,75 @@ export default function SessionScreen() {
     try { manager.stopDeviceScan(); } catch {}
   };
 
+  const manualRosterFiltered = manualRoster.filter((r) => {
+    const q = manualSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      r.name.toLowerCase().includes(q) ||
+      r.admissionNumber.toLowerCase().includes(q)
+    );
+  });
+
   return (
     <View style={styles.container}>
       <StatusBar backgroundColor={Colors.primary} barStyle="light-content" />
+
+      <Modal
+        visible={showManualModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => { setShowManualModal(false); setManualSearch(''); }}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalBox}>
+            <Text style={styles.modalTitle}>Add Student Manually</Text>
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Search name or admission number"
+              placeholderTextColor={Colors.textSecondary}
+              value={manualSearch}
+              onChangeText={setManualSearch}
+              autoFocus
+            />
+            <FlatList
+              data={manualRosterFiltered}
+              keyExtractor={(item) => item.shortId}
+              style={{ maxHeight: 320 }}
+              ListEmptyComponent={
+                <Text style={styles.modalEmpty}>
+                  {manualRoster.length === 0
+                    ? 'No roster loaded for this course. Sync from the Roster tab first.'
+                    : 'No students match your search.'}
+                </Text>
+              }
+              renderItem={({ item }) => {
+                const already = students.some((s) => s.shortId === item.shortId);
+                return (
+                  <TouchableOpacity
+                    style={styles.manualRow}
+                    onPress={() => handleManualAdd(item)}
+                    disabled={already}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.manualName, already && { color: Colors.textSecondary }]}>
+                        {item.name}
+                      </Text>
+                      <Text style={styles.manualAdm}>{item.admissionNumber}</Text>
+                    </View>
+                    {already && <Text style={styles.presentTag}>Present</Text>}
+                  </TouchableOpacity>
+                );
+              }}
+            />
+            <TouchableOpacity
+              style={styles.cancelBtn}
+              onPress={() => { setShowManualModal(false); setManualSearch(''); }}
+            >
+              <Text style={styles.cancelBtnText}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
 
       {/* Header */}
       <View style={styles.header}>
@@ -320,14 +448,24 @@ export default function SessionScreen() {
           <Text style={styles.countNumber}>{students.length}</Text>
           <Text style={styles.countLabel}>Present</Text>
         </View>
-        <TouchableOpacity
-          style={styles.debugToggle}
-          onPress={() => setShowDebug(d => !d)}
-        >
-          <Text style={styles.debugToggleText}>
-            {showDebug ? 'Hide Log' : 'Show Log'}
-          </Text>
-        </TouchableOpacity>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <TouchableOpacity
+            style={[styles.debugToggle, { backgroundColor: Colors.primary }]}
+            onPress={() => setShowManualModal(true)}
+          >
+            <Text style={[styles.debugToggleText, { color: Colors.surface }]}>
+              + Add Manually
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.debugToggle}
+            onPress={() => setShowDebug(d => !d)}
+          >
+            <Text style={styles.debugToggleText}>
+              {showDebug ? 'Hide Log' : 'Show Log'}
+            </Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* Debug log — collapsible */}
@@ -427,4 +565,15 @@ const styles = StyleSheet.create({
   stopButtonText:   { color: Colors.surface, fontSize: 16, fontWeight: '700' },
   doneButton:       { margin: 16, backgroundColor: Colors.primary, borderRadius: 10, padding: 16, alignItems: 'center' },
   doneButtonText:   { color: Colors.surface, fontSize: 16, fontWeight: '700' },
+  modalOverlay:     { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
+  modalBox:         { backgroundColor: Colors.surface, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, gap: 10 },
+  modalTitle:       { fontSize: 18, fontWeight: '700', color: Colors.textPrimary },
+  searchInput:      { borderWidth: 1, borderColor: Colors.border, borderRadius: 8, padding: 10, fontSize: 14, color: Colors.textPrimary },
+  modalEmpty:       { fontSize: 13, color: Colors.textSecondary, textAlign: 'center', paddingVertical: 20 },
+  manualRow:        { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: Colors.border },
+  manualName:       { fontSize: 15, fontWeight: '600', color: Colors.textPrimary },
+  manualAdm:        { fontSize: 12, color: Colors.textSecondary, marginTop: 2 },
+  presentTag:       { fontSize: 12, color: Colors.success, fontWeight: '700' },
+  cancelBtn:        { padding: 12, alignItems: 'center' },
+  cancelBtnText:    { color: Colors.textSecondary, fontSize: 14 },
 });
