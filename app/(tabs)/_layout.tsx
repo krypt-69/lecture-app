@@ -10,7 +10,19 @@ export default function TabLayout() {
   const handleSignOut = () => {
     Alert.alert('Sign Out', 'Sign out of your account?', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Sign Out', style: 'destructive', onPress: () => signOut(auth) },
+      {
+        text: 'Sign Out',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            if (auth.currentUser) {
+              await signOut(auth);
+            }
+          } catch (e) {
+            console.warn('Sign-out error:', e);
+          }
+        },
+      },
     ]);
   };
 

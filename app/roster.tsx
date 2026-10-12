@@ -10,6 +10,7 @@ import {
   clearRoster, RosterEntry
 } from '../services/storage';
 import { generateStudentId } from '../utils/studentId';
+import { pullRosterForCourse } from '../services/cloudSync';
 
 export default function RosterScreen() {
   const [roster, setRoster]           = useState<RosterEntry[]>([]);
@@ -21,6 +22,7 @@ export default function RosterScreen() {
   const [newName, setNewName]         = useState('');
   const [newCourse, setNewCourse]     = useState('CS301');
   const [parsePreview, setParsePreview] = useState<{admission: string, name: string}[]>([]);
+  const [syncing, setSyncing]               = useState(false);
 
   useFocusEffect(
     useCallback(() => { loadRoster(); }, [courseCode])
@@ -95,6 +97,23 @@ export default function RosterScreen() {
         }
       ]
     );
+  };
+
+  const handleSyncCloud = async () => {
+    if (!courseCode.trim()) {
+      Alert.alert('Missing Info', 'Please enter a course code.');
+      return;
+    }
+    setSyncing(true);
+    try {
+      const count = await pullRosterForCourse(courseCode);
+      loadRoster();
+      Alert.alert('Success', `${count} students synced from cloud for ${courseCode.toUpperCase()}`);
+    } catch (e: any) {
+      Alert.alert('Sync Failed', e?.message ?? 'Could not sync from cloud.');
+    } finally {
+      setSyncing(false);
+    }
   };
 
   const handleClearRoster = () => {
@@ -239,6 +258,13 @@ export default function RosterScreen() {
         </View>
 
         <View style={styles.actions}>
+          <TouchableOpacity
+            style={[styles.actionBtn, { backgroundColor: Colors.warning }]}
+            onPress={handleSyncCloud}
+            disabled={syncing}
+          >
+            <Text style={styles.actionBtnText}>{syncing ? 'Syncing...' : 'Sync Cloud'}</Text>
+          </TouchableOpacity>
           <TouchableOpacity style={styles.actionBtn} onPress={() => { setNewCourse(courseCode); setPasteModal(true); }}>
             <Text style={styles.actionBtnText}>Paste CSV</Text>
           </TouchableOpacity>

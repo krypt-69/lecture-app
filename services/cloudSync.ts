@@ -1,0 +1,49 @@
+import { doc, getDoc } from '@react-native-firebase/firestore';
+import { db } from './firebase';
+import { importRoster } from './storage';
+
+interface CloudRosterDoc {
+  courseCode: string;
+  lecturerUid: string;
+  students: Array<{ admissionNumber: string; name: string }>;
+}
+
+/**
+ * Pulls a roster from Firestore and writes it into the local SQLite roster table.
+ * Returns the number of students imported.
+ * Throws on: missing document, empty students array, malformed data.
+ */
+export async function pullRosterForCourse(courseCode: string): Promise<number> {
+  const normalized = courseCode.trim().toUpperCase();
+  if (!normalized) {
+    throw new Error('Course code is required.');
+  }
+
+  const ref = doc(db, 'rosters', normalized);
+  const snap = await getDoc(ref);
+
+  if (!snap.exists()) {
+    throw new Error(`No cloud roster found for ${normalized}.`);
+  }
+
+  const data = snap.data() as CloudRosterDoc;
+
+  if (!Array.isArray(data.students) || data.students.length === 0) {
+    throw new Error(`Cloud roster for ${normalized} has no students.`);
+  }
+
+  const entries = data.students
+    .filter((s) => s && s.admissionNumber && s.name)
+    .map((s) => ({
+      admissionNumber: s.admissionNumber,
+      name: s.name,
+      courseCode: normalized,
+    }));
+
+  if (entries.length === 0) {
+    throw new Error(`Cloud roster for ${normalized} contains no valid entries.`);
+  }
+
+  importRoster(entries);
+  return entries.length;
+}
