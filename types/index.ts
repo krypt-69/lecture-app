@@ -17,6 +17,8 @@ export interface Session {
   endTime: string | null;
   status: SessionStatus;
   attendanceCount: number;
+  writerGeneration?: string;
+  localRevision?: number;
 }
 
 export interface BLEPacket {

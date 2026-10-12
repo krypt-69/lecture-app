@@ -16,6 +16,9 @@ import {
   getRosterEntry, seedTestRoster
 } from '../services/storage';
 import { AttendanceRecord } from '../types';
+import { uuidv4 } from '../utils/uuid';
+import { writeSessionToCloud, updateSessionInCloud } from '../services/cloudSync';
+import { auth } from '../services/firebase';
 
 interface ResolvedStudent {
   id: string;
@@ -43,19 +46,45 @@ export default function SessionScreen() {
   const timerRef    = useRef<ReturnType<typeof setInterval> | null>(null);
   const cycleRef    = useRef<ReturnType<typeof setInterval> | null>(null);
   const seenDevices = useRef<Set<string>>(new Set());
+  const writerGenerationRef = useRef<string | null>(null);
+  const localRevisionRef = useRef<number>(1);
   const shortSession = sessionId.split('-')[0];
 
   useEffect(() => {
     seedTestRoster(courseCode);
+    const startTimeIso = new Date().toISOString();
+    const genId = uuidv4();
+    writerGenerationRef.current = genId;
+    localRevisionRef.current = 1;
+
     saveSession({
       id: sessionId,
       courseCode,
       lecturerId,
-      startTime: new Date().toISOString(),
+      startTime: startTimeIso,
       endTime: null,
       status: 'broadcasting',
       attendanceCount: 0,
+      writerGeneration: genId,
+      localRevision: 1,
     });
+
+    const uid = auth.currentUser?.uid;
+    if (uid) {
+      writeSessionToCloud({
+        sessionId,
+        courseCode,
+        lecturerUid: uid,
+        startTime: startTimeIso,
+        endTime: null,
+        status: 'active',
+        attendanceCount: 0,
+        writerGeneration: genId,
+        localRevision: 1,
+      }).catch((e: any) =>
+        console.warn('[Cloud] session create failed:', e?.message),
+      );
+    }
     startSession();
     startTimer();
     return () => cleanup();
@@ -182,11 +211,28 @@ export default function SessionScreen() {
 
   const stopSession = async () => {
     cleanup();
+    const endTimeIso = new Date().toISOString();
+    const newRevision = localRevisionRef.current + 1;
+    localRevisionRef.current = newRevision;
+
     updateSession(sessionId, {
       status: 'stopped',
-      endTime: new Date().toISOString(),
+      endTime: endTimeIso,
       attendanceCount: students.length,
+      localRevision: newRevision,
     });
+
+    const uid = auth.currentUser?.uid;
+    if (uid && writerGenerationRef.current) {
+      updateSessionInCloud(sessionId, {
+        endTime: endTimeIso,
+        status: 'ended',
+        attendanceCount: students.length,
+        localRevision: newRevision,
+      }).catch((e: any) =>
+        console.warn('[Cloud] session update failed:', e?.message),
+      );
+    }
     setStatus('stopped');
   };
 

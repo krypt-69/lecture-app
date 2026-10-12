@@ -13,7 +13,9 @@ export const initDatabase = (): void => {
       startTime TEXT NOT NULL,
       endTime TEXT,
       status TEXT NOT NULL,
-      attendanceCount INTEGER DEFAULT 0
+      attendanceCount INTEGER DEFAULT 0,
+      writerGeneration TEXT DEFAULT '',
+      localRevision INTEGER DEFAULT 1
     );
   `);
 
@@ -36,6 +38,17 @@ export const initDatabase = (): void => {
       courseCode TEXT NOT NULL
     );
   `);
+
+  // Idempotent schema upgrade for existing installs.
+  const sessionCols = db.getAllSync<{ name: string }>(`PRAGMA table_info(sessions)`);
+  const hasWriterGen = sessionCols.some((c) => c.name === 'writerGeneration');
+  const hasLocalRev  = sessionCols.some((c) => c.name === 'localRevision');
+  if (!hasWriterGen) {
+    db.execSync(`ALTER TABLE sessions ADD COLUMN writerGeneration TEXT DEFAULT ''`);
+  }
+  if (!hasLocalRev) {
+    db.execSync(`ALTER TABLE sessions ADD COLUMN localRevision INTEGER DEFAULT 1`);
+  }
 };
 
 // ─── ROSTER ────────────────────────────────────────────────
@@ -97,8 +110,9 @@ export const importRoster = (entries: Omit<RosterEntry, 'shortId'>[]): void => {
 export const saveSession = (session: Session): void => {
   db.runSync(
     `INSERT OR REPLACE INTO sessions
-     (id, courseCode, lecturerId, startTime, endTime, status, attendanceCount)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+     (id, courseCode, lecturerId, startTime, endTime, status, attendanceCount,
+      writerGeneration, localRevision)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       session.id,
       session.courseCode,
@@ -107,6 +121,8 @@ export const saveSession = (session: Session): void => {
       session.endTime ?? null,
       session.status,
       session.attendanceCount,
+      session.writerGeneration ?? '',
+      session.localRevision ?? 1,
     ]
   );
 };
@@ -115,15 +131,28 @@ export const updateSession = (
   sessionId: string,
   fields: Partial<Session>
 ): void => {
-  db.runSync(
-    `UPDATE sessions SET status = ?, endTime = ?, attendanceCount = ? WHERE id = ?`,
-    [
-      fields.status ?? 'broadcasting',
-      fields.endTime ?? null,
-      fields.attendanceCount ?? 0,
-      sessionId,
-    ]
-  );
+  if (fields.localRevision !== undefined) {
+    db.runSync(
+      `UPDATE sessions SET status = ?, endTime = ?, attendanceCount = ?, localRevision = ? WHERE id = ?`,
+      [
+        fields.status ?? 'broadcasting',
+        fields.endTime ?? null,
+        fields.attendanceCount ?? 0,
+        fields.localRevision,
+        sessionId,
+      ]
+    );
+  } else {
+    db.runSync(
+      `UPDATE sessions SET status = ?, endTime = ?, attendanceCount = ? WHERE id = ?`,
+      [
+        fields.status ?? 'broadcasting',
+        fields.endTime ?? null,
+        fields.attendanceCount ?? 0,
+        sessionId,
+      ]
+    );
+  }
 };
 
 export const getAllSessions = (): Session[] => {

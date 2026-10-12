@@ -43,3 +43,5 @@ yarn-error.*
 # firebase
 firebase-debug.log
 .firebase/
+firebase-admin-key.json
+users.json

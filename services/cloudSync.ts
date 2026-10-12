@@ -1,4 +1,4 @@
-import { doc, getDoc } from '@react-native-firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc } from '@react-native-firebase/firestore';
 import { db } from './firebase';
 import { importRoster } from './storage';
 
@@ -46,4 +46,56 @@ export async function pullRosterForCourse(courseCode: string): Promise<number> {
 
   importRoster(entries);
   return entries.length;
+}
+
+// ============================================================
+// Sessions
+// ============================================================
+
+interface CloudSessionDoc {
+  sessionId: string;
+  courseCode: string;
+  lecturerUid: string;
+  startTime: string;
+  endTime: string | null;
+  status: 'active' | 'ended' | 'interrupted';
+  attendanceCount: number;
+  writerGeneration: string;
+  localRevision: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function writeSessionToCloud(input: {
+  sessionId: string;
+  courseCode: string;
+  lecturerUid: string;
+  startTime: string;
+  endTime: string | null;
+  status: 'active' | 'ended' | 'interrupted';
+  attendanceCount: number;
+  writerGeneration: string;
+  localRevision: number;
+}): Promise<void> {
+  const now = new Date().toISOString();
+  const payload: CloudSessionDoc = {
+    ...input,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await setDoc(doc(db, 'sessions', input.sessionId), payload);
+}
+
+export async function updateSessionInCloud(
+  sessionId: string,
+  fields: Partial<
+    Pick<CloudSessionDoc,
+      'endTime' | 'status' | 'attendanceCount' | 'localRevision'>
+  >,
+): Promise<void> {
+  const payload = {
+    ...fields,
+    updatedAt: new Date().toISOString(),
+  };
+  await updateDoc(doc(db, 'sessions', sessionId), payload);
 }
