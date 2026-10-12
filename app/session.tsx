@@ -17,7 +17,7 @@ import {
 } from '../services/storage';
 import { AttendanceRecord } from '../types';
 import { uuidv4 } from '../utils/uuid';
-import { writeSessionToCloud, updateSessionInCloud } from '../services/cloudSync';
+import { writeSessionToCloud, updateSessionInCloud, writeAttendanceToCloud } from '../services/cloudSync';
 import { auth } from '../services/firebase';
 
 interface ResolvedStudent {
@@ -159,6 +159,37 @@ export default function SessionScreen() {
             synced: false,
           };
           saveAttendance(record);
+
+          // Fire-and-forget cloud write. Local SQLite remains authoritative.
+          const cloudUid = auth.currentUser?.uid;
+          if (cloudUid) {
+            const attendanceGenId = uuidv4();
+            writeAttendanceToCloud({
+              eventId: record.id,
+              sessionId,
+              lecturerUid: cloudUid,
+              studentAdmission: roster?.admissionNumber ?? null,
+              transportShortHash: shortId,
+              observationTimestamp: record.timestamp,
+              deviceId: record.deviceId,
+              writerGeneration: attendanceGenId,
+            })
+              .then(() =>
+                console.log('[Cloud] attendance write SUCCEEDED for', record.id),
+              )
+              .catch((e: any) => {
+                console.warn(
+                  '[Cloud] attendance write FAILED for',
+                  record.id,
+                  '— code:',
+                  e?.code,
+                  '— message:',
+                  e?.message,
+                );
+              });
+          } else {
+            console.warn('[Cloud] attendance skipped: no auth uid');
+          }
 
           const resolved: ResolvedStudent = {
             id: record.id,

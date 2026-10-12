@@ -99,3 +99,48 @@ export async function updateSessionInCloud(
   };
   await updateDoc(doc(db, 'sessions', sessionId), payload);
 }
+
+// ============================================================
+// Attendance
+// ============================================================
+
+export async function writeAttendanceToCloud(input: {
+  eventId: string;
+  sessionId: string;
+  lecturerUid: string;
+  studentAdmission: string | null;   // null when unresolved
+  transportShortHash: string;
+  observationTimestamp: string;
+  deviceId: string;
+  writerGeneration: string;
+}): Promise<void> {
+  const ref = doc(db, 'attendance', input.eventId);
+  const now = new Date().toISOString();
+
+  // Write 1: create as UNRESOLVED at revision 1.
+  await setDoc(ref, {
+    eventId: input.eventId,
+    sessionId: input.sessionId,
+    lecturerUid: input.lecturerUid,
+    studentId: null,
+    transportShortHash: input.transportShortHash,
+    observationTimestamp: input.observationTimestamp,
+    deviceId: input.deviceId,
+    status: 'UNRESOLVED',
+    source: 'BLE',
+    writerGeneration: input.writerGeneration,
+    localRevision: 1,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  // Write 2: promote to VERIFIED if we resolved a student.
+  if (input.studentAdmission) {
+    await updateDoc(ref, {
+      studentId: input.studentAdmission,
+      status: 'VERIFIED',
+      localRevision: 2,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+}
