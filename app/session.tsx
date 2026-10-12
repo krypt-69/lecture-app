@@ -70,7 +70,11 @@ export default function SessionScreen() {
     });
 
     const uid = auth.currentUser?.uid;
-    if (uid) {
+    console.log('[Diag] session start — uid:', uid, 'sessionId:', sessionId);
+    if (!uid) {
+      console.warn('[Cloud] skipped: auth.currentUser is null');
+    } else {
+      console.log('[Cloud] writing session to Firestore...');
       writeSessionToCloud({
         sessionId,
         courseCode,
@@ -81,9 +85,13 @@ export default function SessionScreen() {
         attendanceCount: 0,
         writerGeneration: genId,
         localRevision: 1,
-      }).catch((e: any) =>
-        console.warn('[Cloud] session create failed:', e?.message),
-      );
+      })
+        .then(() => console.log('[Cloud] session write SUCCEEDED'))
+        .catch((e: any) => {
+          console.warn('[Cloud] session create failed:', e?.message);
+          console.warn('[Cloud] error code:', e?.code);
+          console.warn('[Cloud] error object:', JSON.stringify(e));
+        });
     }
     startSession();
     startTimer();
