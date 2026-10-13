@@ -153,10 +153,24 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // ---------- Rosters (read-only for authenticated lecturers) ----------
+    // ---------- Rosters ----------
+    // Read: any authenticated lecturer (mobile app pulls roster by course code).
+    // Write: only the owner; ownership cannot be transferred.
     match /rosters/{courseCode} {
       allow read: if isAuth();
-      allow write: if false;
+
+      allow create: if isAuth()
+                    && request.resource.data.lecturerUid == request.auth.uid
+                    && request.resource.data.courseCode == courseCode
+                    && request.resource.data.students is list;
+
+      allow update: if isAuth()
+                    && resource.data.lecturerUid == request.auth.uid
+                    && request.resource.data.lecturerUid == request.auth.uid
+                    && request.resource.data.courseCode == courseCode
+                    && request.resource.data.students is list;
+
+      allow delete: if false;
     }
 
     // ---------- Default deny ----------
